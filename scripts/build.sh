@@ -13,6 +13,14 @@ BUILD_DIR="build"
 rm -rf "${BUILD_DIR}"
 mkdir -p "${BUILD_DIR}"
 
+# Windows 构建会把 ffmpeg 内嵌到可执行文件中，缺失时直接失败并给出提示
+FFMPEG_ASSET="internal/cli/assets/ffmpeg.exe"
+if [ ! -f "${FFMPEG_ASSET}" ]; then
+    echo "错误: 缺少 ${FFMPEG_ASSET}（Windows 构建需要内嵌 ffmpeg）" >&2
+    echo "请将 ffmpeg.exe 放到该路径后重试" >&2
+    exit 1
+fi
+
 # 版本号通过 -ldflags 注入
 VERSION_LDFLAG="-X github.com/super-cmd/godingtalk/internal/version.Version=${VERSION}"
 

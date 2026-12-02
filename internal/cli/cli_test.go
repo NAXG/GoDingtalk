@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -374,6 +375,14 @@ func TestFindFFmpeg(t *testing.T) {
 		executablePath = originalExecutablePath
 	})
 
+	originalEmbeddedFFmpegProvider := embeddedFFmpegProvider
+	t.Cleanup(func() {
+		embeddedFFmpegProvider = originalEmbeddedFFmpegProvider
+	})
+	embeddedFFmpegProvider = func() (string, error) {
+		return "", errors.New("no embedded ffmpeg")
+	}
+
 	t.Run("found in executable dir", func(t *testing.T) {
 		exeDir := t.TempDir()
 		name := "ffmpeg"
@@ -402,6 +411,20 @@ func TestFindFFmpeg(t *testing.T) {
 		}
 		if err := checkFFmpegAvailable(); err == nil {
 			t.Fatal("checkFFmpegAvailable() error = nil, want non-nil")
+		}
+	})
+
+	t.Run("fallback to embedded", func(t *testing.T) {
+		executablePath = func() (string, error) { return filepath.Join(t.TempDir(), "GoDingtalk"), nil }
+		embeddedPath := filepath.Join(t.TempDir(), "ffmpeg.exe")
+		embeddedFFmpegProvider = func() (string, error) { return embeddedPath, nil }
+
+		path, err := findFFmpeg()
+		if err != nil {
+			t.Fatalf("findFFmpeg() error = %v, want nil", err)
+		}
+		if path != embeddedPath {
+			t.Fatalf("findFFmpeg() = %q, want %q", path, embeddedPath)
 		}
 	})
 }

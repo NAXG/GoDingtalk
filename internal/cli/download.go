@@ -96,6 +96,8 @@ var (
 	tempDirFactory = generateUniqueTempDir
 	tempDirCleanup = cleanupTempDir
 	executablePath = os.Executable
+	// embeddedFFmpegProvider 提供内嵌 ffmpeg 的本地路径，测试中可替换。
+	embeddedFFmpegProvider = extractEmbeddedFFmpeg
 )
 
 // initHTTPClient 初始化全局HTTP客户端
@@ -114,25 +116,28 @@ func initHTTPClient(timeout int) {
 // 查找顺序：
 //  1. PATH（仅当 LookPath 无错误时才算找到；Go 1.19+ 在 Windows 上通过当前目录
 //     隐式解析时会返回 exec.ErrDot，这种情况不能直接使用）
-//  2. 程序自身所在目录（Windows 用户常把 ffmpeg.exe 放在程序旁边）
+//  2. 程序自身所在目录（便于用户手动替换 ffmpeg 版本）
+//  3. 内嵌到可执行文件中的 ffmpeg（Windows 发布构建默认包含）
 func findFFmpeg() (string, error) {
 	if path, err := exec.LookPath("ffmpeg"); err == nil {
 		return path, nil
 	}
 
-	exePath, err := executablePath()
-	if err != nil {
-		return "", fmt.Errorf("无法定位程序所在目录: %w", err)
-	}
-	names := []string{"ffmpeg"}
-	if runtime.GOOS == "windows" {
-		names = []string{"ffmpeg.exe", "ffmpeg"}
-	}
-	for _, name := range names {
-		path := filepath.Join(filepath.Dir(exePath), name)
-		if info, statErr := os.Stat(path); statErr == nil && !info.IsDir() {
-			return path, nil
+	if exePath, err := executablePath(); err == nil {
+		names := []string{"ffmpeg"}
+		if runtime.GOOS == "windows" {
+			names = []string{"ffmpeg.exe", "ffmpeg"}
 		}
+		for _, name := range names {
+			path := filepath.Join(filepath.Dir(exePath), name)
+			if info, statErr := os.Stat(path); statErr == nil && !info.IsDir() {
+				return path, nil
+			}
+		}
+	}
+
+	if path, err := embeddedFFmpegProvider(); err == nil && path != "" {
+		return path, nil
 	}
 
 	return "", fmt.Errorf("未找到 ffmpeg，请安装 FFmpeg 并加入 PATH，或将 ffmpeg 可执行文件放到程序所在目录（用于视频格式转换）")
