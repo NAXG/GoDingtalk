@@ -4,6 +4,11 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '发布版本号（例如 v2.5.2）'
+        required: true
 
 permissions:
   contents: write
@@ -28,10 +33,13 @@ jobs:
           ls -lh internal/cli/assets/ffmpeg.exe
 
       - name: Build binaries
-        run: bash scripts/build.sh "${GITHUB_REF_NAME}"
+        env:
+          VERSION: ${{ inputs.version || github.ref_name }}
+        run: bash scripts/build.sh "${VERSION}"
 
       - name: Upload to Release
         uses: softprops/action-gh-release@v2
         with:
           files: build/*
+          tag_name: ${{ inputs.version || github.ref_name }}
           generate_release_notes: true
