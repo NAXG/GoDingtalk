@@ -12,13 +12,13 @@ mkdir -p ${BUILD_DIR}
 echo "Building ${PROJECT_NAME} ${VERSION}..."
 echo "=================================="
 
-# 编译 Windows AMD64
+# 编译 Windows AMD64（双击 GUI，带参数走 CLI，无控制台窗口）
 echo "Building for Windows AMD64..."
-GOOS=windows GOARCH=amd64 go build -ldflags "-w -s" -o ${BUILD_DIR}/${PROJECT_NAME}_${VERSION}_windows_amd64.exe
+GOOS=windows GOARCH=amd64 go build -ldflags "-w -s -H windowsgui" -o ${BUILD_DIR}/${PROJECT_NAME}_${VERSION}_windows_amd64.exe
 
 # 编译 Windows ARM64
 echo "Building for Windows ARM64..."
-GOOS=windows GOARCH=arm64 go build -ldflags "-w -s" -o ${BUILD_DIR}/${PROJECT_NAME}_${VERSION}_windows_arm64.exe
+GOOS=windows GOARCH=arm64 go build -ldflags "-w -s -H windowsgui" -o ${BUILD_DIR}/${PROJECT_NAME}_${VERSION}_windows_arm64.exe
 
 # 编译 macOS ARM64 (Apple Silicon)
 echo "Building for macOS ARM64 (Apple Silicon)..."

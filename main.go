@@ -732,11 +732,13 @@ func checkCookiesValid(cookiesFile string) bool {
 
 // main 函数是程序的入口点
 func main() {
-	fmt.Println("  _______   _______   _______   _______   _______   _______ ")
-	fmt.Println(" |       | |       | |   _   | |   _   | |   _   | |   _   |")
-	fmt.Println(" |   Go  | |  Ding | |  | |  | |  | |  | |  | |  | |  | |  |")
-	fmt.Println(" |       | |  talk | |  |_|  | |  |_|  | |  |_|  | |  |_|  |")
-	fmt.Println(" |_______| |_______| |_______| |_______| |_______| |_______|")
+	if os.Getenv("GODINGTALK_NO_CONSOLE") != "1" {
+		fmt.Println("  _______   _______   _______   _______   _______   _______ ")
+		fmt.Println(" |       | |       | |   _   | |   _   | |   _   | |   _   |")
+		fmt.Println(" |   Go  | |  Ding | |  | |  | |  | |  | |  | |  | |  | |  |")
+		fmt.Println(" |       | |  talk | |  |_|  | |  |_|  | |  |_|  | |  |_|  |")
+		fmt.Println(" |_______| |_______| |_______| |_______| |_______| |_______|")
+	}
 
 	// 判断系统类型
 	fmt.Printf("当前系统:")
@@ -765,12 +767,27 @@ func main() {
 	chromePath := flag.String("chromePath", "", "Chrome可执行文件路径，用于指定特定的Chrome/Chromium位置")
 	cookiesFile := flag.String("cookies", "", "Cookies文件路径")
 
+	// 非 GUI 模式下确保命令行程序有可用的控制台输出。
+	// Windows 下无参数双击直接进入 GUI；带参数时保持原命令行模式。
+	winGUIMode := runtime.GOOS == "windows" && len(os.Args) == 1
+	if !winGUIMode {
+		ensureConsole()
+	}
+	flag.CommandLine.SetOutput(os.Stderr)
 	flag.Parse()
 
 	// 显示版本号
 	if *versionFlag {
 		fmt.Printf("GoDingtalk %s\n", Version)
 		os.Exit(0)
+	}
+
+	if winGUIMode {
+		if err := runGUI(""); err != nil {
+			fmt.Printf("错误: %v\n", err)
+			os.Exit(1)
+		}
+		return
 	}
 
 	// 加载配置文件

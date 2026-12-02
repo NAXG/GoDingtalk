@@ -15,20 +15,49 @@
 
 从 [GitHub Releases](https://github.com/NAXG/GoDingtalk/releases) 下载对应平台的可执行文件。
 
+Windows 只提供一个可执行文件：
+
+- 双击：打开 GUI，无控制台窗口
+- 带参数运行：按原命令行参数执行（如 `-url` / `-urlFile`）
+
 ### 从源码构建
 
 ```bash
 git clone https://github.com/NAXG/GoDingtalk.git
 cd GoDingtalk
+
+# Windows（双击 GUI，带参数走 CLI，无控制台窗口）
+go build -ldflags "-H windowsgui" -o GoDingtalk.exe .
+
+# macOS / Linux
 go build -o GoDingtalk .
 ```
 
 ## 使用方式
 
+### 图形界面（Windows）
+
+直接双击 `GoDingtalk.exe` 即可，不需要额外参数。
+
+界面支持：登录钉钉、单个/批量回放 URL 队列、保存目录与线程配置、实时日志与进度、失败重试、停止任务、下载历史。
+
+> GUI 使用 Windows 原生控件（walk），仅 Windows 可用；其他平台仍使用下面的命令行方式。双击启动 GUI 不弹出控制台窗口，带参数运行时按命令行模式执行。
+>
+> Windows 需要 `gui.manifest` 生成的原生资源 `rsrc_windows_*.syso`，仓库已包含。修改 manifest 或图标后可用下面的命令重新生成：
+>
+> ```bash
+> rsrc -manifest gui.manifest -ico assets/app.ico -arch amd64 -o rsrc_windows_amd64.syso
+> rsrc -manifest gui.manifest -ico assets/app.ico -arch arm64 -o rsrc_windows_arm64.syso
+> ```
+
 ### 下载单个视频
 
 ```bash
+# macOS / Linux
 ./GoDingtalk -url="https://n.dingtalk.com/dingding/live-room/index.html?roomId=XXXX&liveUuid=XXXX"
+
+# Windows
+./GoDingtalk.exe -url="https://n.dingtalk.com/dingding/live-room/index.html?roomId=XXXX&liveUuid=XXXX"
 ```
 
 ### 指定 Chrome 路径
@@ -51,13 +80,18 @@ go build -o GoDingtalk .
 创建文本文件（如 `urls.txt`），每行一个 URL（`#` 开头的行会被忽略）：
 
 ```bash
+# macOS / Linux
 ./GoDingtalk -urlFile="urls.txt"
+
+# Windows CLI
+./GoDingtalk.exe -urlFile="urls.txt"
 ```
 
 ### 全部参数
 
 ```bash
-./GoDingtalk -h
+./GoDingtalk -h          # macOS / Linux
+./GoDingtalk.exe -h  # Windows
 ```
 
 | 参数 | 说明 | 默认值 |
