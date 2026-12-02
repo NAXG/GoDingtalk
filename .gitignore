@@ -1,7 +1,7 @@
-# 编译产物
-GoDingtalk
-GoDingtalk_*
-build/
+# 编译产物（仅限仓库根目录，避免误忽略 cmd/godingtalk 等源码目录）
+/GoDingtalk
+/GoDingtalk_*
+/build/
 *.exe
 *.exe~
 *.dll
