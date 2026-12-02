@@ -1,4 +1,4 @@
-package M3u8Downloader
+package downloader
 
 import (
 	"net/url"

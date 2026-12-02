@@ -27,10 +27,36 @@ git clone https://github.com/NAXG/GoDingtalk.git
 cd GoDingtalk
 
 # Windows（双击 GUI，带参数走 CLI，无控制台窗口）
-go build -ldflags "-H windowsgui" -o GoDingtalk.exe .
+go build -ldflags "-H windowsgui" -o GoDingtalk.exe ./cmd/godingtalk
 
 # macOS / Linux
-go build -o GoDingtalk .
+go build -o GoDingtalk ./cmd/godingtalk
+```
+
+构建全部平台产物（Windows / macOS / Linux）：
+
+```bash
+bash scripts/build.sh v2.5.2
+```
+
+## 项目结构
+
+```text
+.
+├── cmd/godingtalk/        # 程序入口（单二进制：双击 GUI / 带参数走 CLI）
+├── internal/
+│   ├── assets/            # 嵌入的图标与 manifest 资源
+│   ├── cli/               # 命令行下载流程
+│   ├── config/            # 配置加载与保存
+│   ├── console/           # Windows 控制台初始化
+│   ├── cookies/           # Cookies 有效性校验
+│   ├── downloader/        # M3U8 下载器
+│   ├── gui/               # Windows 原生图形界面
+│   ├── platform/          # 跨平台 / WSL 路径处理
+│   └── version/           # 版本号
+├── configs/               # 配置示例
+├── scripts/               # 构建脚本
+└── .github/workflows/     # Release 工作流
 ```
 
 ## 使用方式
@@ -43,11 +69,11 @@ go build -o GoDingtalk .
 
 > GUI 使用 Windows 原生控件（walk），仅 Windows 可用；其他平台仍使用下面的命令行方式。双击启动 GUI 不弹出控制台窗口，带参数运行时按命令行模式执行。
 >
-> Windows 需要 `gui.manifest` 生成的原生资源 `rsrc_windows_*.syso`，仓库已包含。修改 manifest 或图标后可用下面的命令重新生成：
+> Windows 需要 `internal/assets/gui.manifest` 生成的原生资源 `rsrc_windows_*.syso`，仓库已包含。修改 manifest 或图标后可用下面的命令重新生成：
 >
 > ```bash
-> rsrc -manifest gui.manifest -ico assets/app.ico -arch amd64 -o rsrc_windows_amd64.syso
-> rsrc -manifest gui.manifest -ico assets/app.ico -arch arm64 -o rsrc_windows_arm64.syso
+> rsrc -manifest internal/assets/gui.manifest -ico internal/assets/app.ico -arch amd64 -o cmd/godingtalk/rsrc_windows_amd64.syso
+> rsrc -manifest internal/assets/gui.manifest -ico internal/assets/app.ico -arch arm64 -o cmd/godingtalk/rsrc_windows_arm64.syso
 > ```
 
 ### 下载单个视频
@@ -111,7 +137,7 @@ go build -o GoDingtalk .
 
 ### 配置文件
 
-首次运行时会在可执行文件同级目录的 `.goDingtalkConfig/` 下自动生成 `config.json`：
+首次运行时会在可执行文件同级目录的 `.goDingtalkConfig/` 下自动生成 `config.json`（示例见 `configs/config.example.json`）：
 
 ```json
 {

@@ -1,4 +1,4 @@
-module GoDingtalk
+module github.com/super-cmd/godingtalk
 
 go 1.25
 

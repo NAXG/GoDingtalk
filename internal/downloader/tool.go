@@ -1,4 +1,4 @@
-package M3u8Downloader
+package downloader
 
 import (
 	"fmt"
@@ -13,7 +13,7 @@ import (
 )
 
 // 全局HTTP客户端，复用连接池。
-// 默认 30s 超时；main 包可通过 SetHTTPClient 注入自定义客户端
+// 默认 30s 超时；调用方可通过 SetHTTPClient 注入自定义客户端
 // （例如使用 -httpTimeout 配置），使超时设置对 ts 分片下载同样生效。
 var httpClient = &http.Client{
 	Timeout: 30 * time.Second,

@@ -1,4 +1,4 @@
-package M3u8Downloader
+package downloader
 
 import (
 	"bufio"
@@ -68,8 +68,8 @@ type (
 	DownloadExceptionType int
 )
 
-// M3u8Downloader 下载器接口对象
-type M3u8Downloader interface {
+// Downloader 下载器接口对象
+type Downloader interface {
 	// DefaultDownload 默认下载方式，建议使用，方便快捷,下载为ts文件，然后合并，将会返回一个下载状态
 	DefaultDownload() bool
 	// ParseM3u8FileEncrypted 解析加密m3u8文件
@@ -168,7 +168,7 @@ type Result struct {
 }
 
 // NewDownloader 创建一个新下载器对象
-func NewDownloader() M3u8Downloader {
+func NewDownloader() Downloader {
 	return defaultConstructor(&DownloadConfig{
 		NumOfThreads:  defaultNumberOfThread,
 		ifShowBar:     false,
@@ -178,12 +178,12 @@ func NewDownloader() M3u8Downloader {
 }
 
 // NewDownloaderWithConfig 使用自定义配置创建下载器对象
-func NewDownloaderWithConfig(config *DownloadConfig) M3u8Downloader {
+func NewDownloaderWithConfig(config *DownloadConfig) Downloader {
 	return defaultConstructor(config)
 }
 
 // defaultConstructor 默认构造函数
-func defaultConstructor(config *DownloadConfig) M3u8Downloader {
+func defaultConstructor(config *DownloadConfig) Downloader {
 	return &m3u8downloader{
 		config:      config,
 		buffer:      make([]strings.Builder, defaultNumberOfThread),

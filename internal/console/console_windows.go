@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package console
 
 import (
 	"os"
@@ -21,9 +21,9 @@ var (
 	procSetConsoleCP       = kernel32.NewProc("SetConsoleCP")
 )
 
-// ensureConsole 让 GUI 子系统程序在命令行模式下也能输出。
+// Ensure 让 GUI 子系统程序在命令行模式下也能输出。
 // 当标准输出已被重定向到管道或文件时保持原样，避免给 GUI 子进程弹出控制台。
-func ensureConsole() {
+func Ensure() {
 	if os.Getenv("GODINGTALK_NO_CONSOLE") == "1" {
 		return
 	}

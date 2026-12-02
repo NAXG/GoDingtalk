@@ -1,11 +1,10 @@
 //go:build windows
 
-package main
+package gui
 
 import (
 	"bufio"
 	"bytes"
-	_ "embed"
 	"encoding/json"
 	"fmt"
 	"image/png"
@@ -22,10 +21,12 @@ import (
 
 	"github.com/lxn/walk"
 	"github.com/lxn/win"
-)
 
-//go:embed assets/app-icon.png
-var appIconPNG []byte
+	"github.com/super-cmd/godingtalk/internal/assets"
+	"github.com/super-cmd/godingtalk/internal/config"
+	"github.com/super-cmd/godingtalk/internal/cookies"
+	"github.com/super-cmd/godingtalk/internal/platform"
+)
 
 const (
 	guiStatusWaiting    = "等待"
@@ -178,7 +179,7 @@ type guiApp struct {
 	historyModel    *guiHistoryModel
 	clearHistoryBtn *walk.PushButton
 
-	config      *Config
+	config      *config.Config
 	configPath  string
 	historyPath string
 	exePath     string
@@ -197,8 +198,8 @@ type guiApp struct {
 	logFlushScheduled bool
 }
 
-// runGUI 启动 Windows 原生图形界面。
-func runGUI(configPath string) error {
+// Run 启动 Windows 原生图形界面。
+func Run(configPath string) error {
 	hideConsole()
 	app := &guiApp{}
 	if err := app.init(configPath); err != nil {
@@ -227,14 +228,14 @@ func (a *guiApp) init(configPath string) error {
 	a.configPath = resolveConfigPath(configPath)
 	a.historyPath = filepath.Join(filepath.Dir(a.configPath), "gui_history.json")
 
-	cfg, err := LoadConfig(configPath)
+	cfg, err := config.Load(configPath)
 	if err != nil {
-		cfg = DefaultConfig()
+		cfg = config.Default()
 	}
 	a.config = cfg
-	a.config.SaveDirectory = normalizePathForRuntime(a.config.SaveDirectory)
-	a.config.CookiesFile = normalizePathForRuntime(a.config.CookiesFile)
-	a.config.ChromePath = normalizePathForRuntime(a.config.ChromePath)
+	a.config.SaveDirectory = platform.NormalizeForRuntime(a.config.SaveDirectory)
+	a.config.CookiesFile = platform.NormalizeForRuntime(a.config.CookiesFile)
+	a.config.ChromePath = platform.NormalizeForRuntime(a.config.ChromePath)
 
 	a.queue = []*guiQueueItem{}
 	a.loadHistory()
@@ -623,7 +624,7 @@ func (a *guiApp) onRefresh() {
 }
 
 func (a *guiApp) refreshCookieStatus() {
-	ok := checkCookiesValid(a.config.CookiesFile)
+	ok := cookies.Valid(a.config.CookiesFile)
 	if ok {
 		a.cookieStatus.SetText("Cookies: 有效")
 		a.cookieStatus.SetTextColor(walk.RGB(0, 135, 75))
@@ -756,7 +757,7 @@ func (a *guiApp) onStart() {
 		walk.MsgBox(a.mw, "配置错误", err.Error(), walk.MsgBoxOK|walk.MsgBoxIconWarning)
 		return
 	}
-	if !checkCookiesValid(a.config.CookiesFile) {
+	if !cookies.Valid(a.config.CookiesFile) {
 		answer := walk.MsgBox(a.mw, "需要登录", "Cookies 无效或不存在，是否现在登录钉钉？",
 			walk.MsgBoxYesNo|walk.MsgBoxIconQuestion)
 		if answer == walk.DlgCmdYes {
@@ -1075,15 +1076,15 @@ func (a *guiApp) applySettingsFromUI(save bool) error {
 		cookiesFile = a.config.CookiesFile
 	}
 
-	a.config.SaveDirectory = normalizePathForRuntime(saveDir)
+	a.config.SaveDirectory = platform.NormalizeForRuntime(saveDir)
 	a.config.ThreadCount = thread
 	a.config.HTTPTimeout = httpTimeout
 	a.config.ChromeTimeout = chromeTimeout
-	a.config.ChromePath = normalizePathForRuntime(strings.TrimSpace(a.chromePathEdit.Text()))
-	a.config.CookiesFile = normalizePathForRuntime(cookiesFile)
+	a.config.ChromePath = platform.NormalizeForRuntime(strings.TrimSpace(a.chromePathEdit.Text()))
+	a.config.CookiesFile = platform.NormalizeForRuntime(cookiesFile)
 
 	if save {
-		if err := SaveConfig(a.configPath, a.config); err != nil {
+		if err := config.Save(a.configPath, a.config); err != nil {
 			return fmt.Errorf("保存配置失败: %w", err)
 		}
 	}
@@ -1109,7 +1110,7 @@ func (a *guiApp) openSaveDirectory() {
 	if v := strings.TrimSpace(a.saveDirEdit.Text()); v != "" {
 		dir = v
 	}
-	dir = normalizePathForRuntime(dir)
+	dir = platform.NormalizeForRuntime(dir)
 	if dir == "" {
 		dir = "."
 	}
@@ -1343,7 +1344,7 @@ func splitURLLines(text string) []string {
 
 func resolveConfigPath(path string) string {
 	if path == "" || path == "config.json" {
-		if dir, err := getConfigDir(); err == nil {
+		if dir, err := config.Dir(); err == nil {
 			return filepath.Join(dir, "config.json")
 		}
 		return "config.json"
@@ -1374,7 +1375,7 @@ func addGridRow(grid *walk.GridLayout, parent walk.Container, row int, labelText
 }
 
 func loadAppIcon() *walk.Icon {
-	img, err := png.Decode(bytes.NewReader(appIconPNG))
+	img, err := png.Decode(bytes.NewReader(assets.IconPNG))
 	if err != nil {
 		return nil
 	}
