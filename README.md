@@ -1,21 +1,38 @@
-# 钉钉回放视频下载工具
+<p align="center">
+  <img src="internal/assets/app-icon.png" width="112" alt="GoDingtalk 图标">
+</p>
+
+<h1 align="center">GoDingtalk</h1>
+
+<p align="center">钉钉直播回放下载工具 · Windows 原生 GUI + 跨平台 CLI</p>
+
+<p align="center">
+  <img alt="Go Version" src="https://img.shields.io/github/go-mod/go-version/super-cmd/GoDingtalk?label=Go&logo=go">
+  <img alt="Version" src="https://img.shields.io/badge/version-v2.5.2-blue">
+  <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey">
+  <img alt="License" src="https://img.shields.io/badge/license-MIT-green">
+  <a href="https://github.com/super-cmd/GoDingtalk/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/super-cmd/GoDingtalk?style=social"></a>
+</p>
 
 下载钉钉直播回放视频，支持多线程下载、加密视频解密、批量下载，自动转换为 MP4 格式。
 
-保存的文件按「标题_发布时间」命名（如 `周会_20250101_080000.mp4`），降低同名视频覆盖风险；接口未返回发布时间时仍只使用标题。
+- **Windows**：单文件 GUI，内嵌 FFmpeg，双击即用，无控制台窗口
+- **macOS / Linux**：命令行运行，支持 WSL 路径与 Windows 版 Chrome
+- 保存的文件按「标题_发布时间」命名（如 `周会_20250101_080000.mp4`），降低同名视频覆盖风险；接口未返回发布时间时仍只使用标题
 
 ## 前提条件
 
-- **FFmpeg** (用于视频格式转换，程序在下载前会自动检查是否可用)
+- **Windows**：无额外依赖，发布版已内嵌 FFmpeg（首次转换时会释放到用户缓存目录）
+- **macOS / Linux**：需要安装 FFmpeg
 - **Google Chrome** (用于自动登录获取 Cookies)
 
 ## 安装
 
 ### 直接下载
 
-从 [GitHub Releases](https://github.com/NAXG/GoDingtalk/releases) 下载对应平台的可执行文件。
+从 [GitHub Releases](https://github.com/super-cmd/GoDingtalk/releases) 下载对应平台的可执行文件。
 
-Windows 只提供一个可执行文件：
+Windows 只提供一个可执行文件（已内嵌 FFmpeg，无需额外依赖；首次转换时会释放 ffmpeg 到 `%LOCALAPPDATA%\GoDingtalk\bin`）：
 
 - 双击：打开 GUI，无控制台窗口
 - 带参数运行：按原命令行参数执行（如 `-url` / `-urlFile`）
@@ -23,15 +40,21 @@ Windows 只提供一个可执行文件：
 ### 从源码构建
 
 ```bash
-git clone https://github.com/NAXG/GoDingtalk.git
+git clone https://github.com/super-cmd/GoDingtalk.git
 cd GoDingtalk
 
 # Windows（双击 GUI，带参数走 CLI，无控制台窗口）
+# 构建前请准备 internal/cli/assets/ffmpeg.exe，构建时会被内嵌到可执行文件
 go build -ldflags "-H windowsgui" -o GoDingtalk.exe ./cmd/godingtalk
+
+# 不内嵌 ffmpeg（运行时使用 PATH 或程序目录中的 ffmpeg）
+go build -tags noembeddedffmpeg -ldflags "-H windowsgui" -o GoDingtalk.exe ./cmd/godingtalk
 
 # macOS / Linux
 go build -o GoDingtalk ./cmd/godingtalk
 ```
+
+没有 `internal/cli/assets/ffmpeg.exe` 时，可用 `go test -tags noembeddedffmpeg ./...` 运行测试。
 
 构建全部平台产物（Windows / macOS / Linux）：
 
@@ -46,7 +69,7 @@ bash scripts/build.sh v2.5.2
 ├── cmd/godingtalk/        # 程序入口（单二进制：双击 GUI / 带参数走 CLI）
 ├── internal/
 │   ├── assets/            # 嵌入的图标与 manifest 资源
-│   ├── cli/               # 命令行下载流程
+│   ├── cli/               # 命令行下载流程（含内嵌 ffmpeg 资源）
 │   ├── config/            # 配置加载与保存
 │   ├── console/           # Windows 控制台初始化
 │   ├── cookies/           # Cookies 有效性校验
@@ -159,7 +182,15 @@ bash scripts/build.sh v2.5.2
 ## 参考
 
 - M3U8 下载器: https://gitee.com/edmund-shelby/m3u8-downloader
+- FFmpeg: https://ffmpeg.org/
+- FFmpeg Windows 构建（CI 内嵌使用）: https://github.com/BtbN/FFmpeg-Builds
+
+## Star 历史
+
+[![Star History Chart](https://api.star-history.com/svg?repos=super-cmd/GoDingtalk&type=Date)](https://star-history.com/#super-cmd/GoDingtalk&Date)
 
 ## 许可证
 
 MIT License
+
+Windows 发布版内嵌的 FFmpeg 遵循其自身许可证（CI 使用 BtbN FFmpeg-Builds 的 GPL 版本）。
