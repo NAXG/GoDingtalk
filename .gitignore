@@ -1,6 +1,7 @@
-# 编译产物
-GoDingtalk
-GoDingtalk_*
+# 编译产物（仅限仓库根目录，避免误忽略 cmd/godingtalk 等源码目录）
+/GoDingtalk
+/GoDingtalk_*
+/build/
 *.exe
 *.exe~
 *.dll
@@ -10,6 +11,7 @@ GoDingtalk_*
 # 测试文件
 *.test
 *.out
+coverage.out
 
 # Go 工作空间文件
 go.work
@@ -26,8 +28,10 @@ vendor/
 .DS_Store
 
 # 用户数据
+.goDingtalkConfig/
 cookies.json
 config.json
+gui_history.json
 *.mp4
 *.ts
 
@@ -40,9 +44,3 @@ downloads/
 
 # 临时文件
 *.tmp
-
-# Claude Code 工作目录
-.claude/
-
-# 测试运行时 LoadConfig 自动生成的临时配置文件
-non_existent_config.json

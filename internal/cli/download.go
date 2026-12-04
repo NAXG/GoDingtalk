@@ -1,11 +1,10 @@
-package main
+package cli
 
 import (
 	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
-	"flag"
 	"fmt"
 	"io"
 	"log"
@@ -21,87 +20,13 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"GoDingtalk/M3u8Downloader"
-
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
+
+	"github.com/super-cmd/godingtalk/internal/config"
+	"github.com/super-cmd/godingtalk/internal/downloader"
+	"github.com/super-cmd/godingtalk/internal/platform"
 )
-
-// isWSLEnvironment 检测是否运行在WSL环境中
-func isWSLEnvironment() bool {
-	// 检测WSL特有的文件
-	wslInteropFile := "/proc/sys/fs/binfmt_misc/WSLInterop"
-	if _, err := os.Stat(wslInteropFile); err == nil {
-		return true
-	}
-
-	// 检测WSL版本文件
-	wslVersionFile := "/proc/version"
-	if content, err := os.ReadFile(wslVersionFile); err == nil {
-		if strings.Contains(strings.ToLower(string(content)), "microsoft") {
-			return true
-		}
-	}
-
-	return false
-}
-
-// convertWindowsPathToWSL 将Windows路径转换为WSL路径
-func convertWindowsPathToWSL(windowsPath string) string {
-	// 移除Windows路径中的转义反斜杠
-	cleanPath := strings.ReplaceAll(windowsPath, "\\", "/")
-
-	// 匹配Windows驱动器路径（如 C:/Users/...）
-	if len(cleanPath) >= 2 && cleanPath[1] == ':' {
-		driveLetter := strings.ToLower(string(cleanPath[0]))
-		// 转换为WSL路径格式：/mnt/c/Users/...
-		wslPath := "/mnt/" + driveLetter + cleanPath[2:]
-		return wslPath
-	}
-
-	return cleanPath
-}
-
-// convertWSLPathToWindows 将WSL路径转换为Windows路径
-func convertWSLPathToWindows(wslPath string) string {
-	// 匹配WSL路径格式（如 /mnt/c/Users/...）
-	if strings.HasPrefix(wslPath, "/mnt/") && len(wslPath) > 5 {
-		driveLetter := string(wslPath[5])
-		// 转换为Windows路径格式：C:/Users/...
-		windowsPath := strings.ToUpper(driveLetter) + ":" + wslPath[6:]
-		// 将正斜杠转换为反斜杠
-		windowsPath = strings.ReplaceAll(windowsPath, "/", "\\")
-		return windowsPath
-	}
-
-	return wslPath
-}
-
-func isWindowsPath(path string) bool {
-	return strings.Contains(path, "\\") || (len(path) >= 2 && path[1] == ':')
-}
-
-func isWSLPath(path string) bool {
-	return strings.HasPrefix(path, "/mnt/") && len(path) > len("/mnt/x/")
-}
-
-func normalizePathForTarget(path string, goos string, inWSL bool) string {
-	switch goos {
-	case "linux":
-		if inWSL && isWindowsPath(path) {
-			return convertWindowsPathToWSL(path)
-		}
-	case "windows":
-		if isWSLPath(path) {
-			return convertWSLPathToWindows(path)
-		}
-	}
-	return path
-}
-
-func normalizePathForRuntime(path string) string {
-	return normalizePathForTarget(path, runtime.GOOS, isWSLEnvironment())
-}
 
 // sanitizeInvalidChars 匹配文件名中的非法字符（/ \ : * ? " < > |）。
 // 预编译为包级变量全局复用，避免每次调用 sanitizeFileName 都重新编译正则。
@@ -159,9 +84,6 @@ func extractPublishedAt(detail map[string]interface{}) time.Time {
 	return time.Time{}
 }
 
-// Version 程序版本号，通过 -ldflags "-X main.Version=vX.X.X" 注入
-var Version = "dev"
-
 // dingtalkUserAgent 请求钉钉接口使用的 User-Agent
 const dingtalkUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
 
@@ -169,11 +91,13 @@ const dingtalkUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Apple
 var httpClient *http.Client
 
 var (
-	newDownloader  = M3u8Downloader.NewDownloader
+	newDownloader  = downloader.NewDownloader
 	ffmpegFunc     = ffmpeg
 	tempDirFactory = generateUniqueTempDir
 	tempDirCleanup = cleanupTempDir
 	executablePath = os.Executable
+	// embeddedFFmpegProvider 提供内嵌 ffmpeg 的本地路径，测试中可替换。
+	embeddedFFmpegProvider = extractEmbeddedFFmpeg
 )
 
 // initHTTPClient 初始化全局HTTP客户端
@@ -192,25 +116,28 @@ func initHTTPClient(timeout int) {
 // 查找顺序：
 //  1. PATH（仅当 LookPath 无错误时才算找到；Go 1.19+ 在 Windows 上通过当前目录
 //     隐式解析时会返回 exec.ErrDot，这种情况不能直接使用）
-//  2. 程序自身所在目录（Windows 用户常把 ffmpeg.exe 放在程序旁边）
+//  2. 程序自身所在目录（便于用户手动替换 ffmpeg 版本）
+//  3. 内嵌到可执行文件中的 ffmpeg（Windows 发布构建默认包含）
 func findFFmpeg() (string, error) {
 	if path, err := exec.LookPath("ffmpeg"); err == nil {
 		return path, nil
 	}
 
-	exePath, err := executablePath()
-	if err != nil {
-		return "", fmt.Errorf("无法定位程序所在目录: %w", err)
-	}
-	names := []string{"ffmpeg"}
-	if runtime.GOOS == "windows" {
-		names = []string{"ffmpeg.exe", "ffmpeg"}
-	}
-	for _, name := range names {
-		path := filepath.Join(filepath.Dir(exePath), name)
-		if info, statErr := os.Stat(path); statErr == nil && !info.IsDir() {
-			return path, nil
+	if exePath, err := executablePath(); err == nil {
+		names := []string{"ffmpeg"}
+		if runtime.GOOS == "windows" {
+			names = []string{"ffmpeg.exe", "ffmpeg"}
 		}
+		for _, name := range names {
+			path := filepath.Join(filepath.Dir(exePath), name)
+			if info, statErr := os.Stat(path); statErr == nil && !info.IsDir() {
+				return path, nil
+			}
+		}
+	}
+
+	if path, err := embeddedFFmpegProvider(); err == nil && path != "" {
+		return path, nil
 	}
 
 	return "", fmt.Errorf("未找到 ffmpeg，请安装 FFmpeg 并加入 PATH，或将 ffmpeg 可执行文件放到程序所在目录（用于视频格式转换）")
@@ -287,7 +214,7 @@ func cleanupTempDir(tempDir string) {
 }
 
 // startChrome 函数启动Chrome浏览器，访问钉钉登录页面，获取并保存Cookies到本地文件。
-func startChrome(config *Config) error {
+func startChrome(cfg *config.Config) error {
 	fmt.Println("正在启动Chrome获取Cookies...")
 
 	// 抑制 chromedp 的日志输出（保存当前输出目标，结束时恢复，避免污染全局 log 状态）
@@ -305,10 +232,10 @@ func startChrome(config *Config) error {
 	)
 
 	// 如果指定了 Chrome 路径，使用它
-	if config.ChromePath != "" {
-		normalizedPath := normalizePathForRuntime(config.ChromePath)
-		if normalizedPath != config.ChromePath {
-			fmt.Printf("Chrome路径已转换: %s → %s\n", config.ChromePath, normalizedPath)
+	if cfg.ChromePath != "" {
+		normalizedPath := platform.NormalizeForRuntime(cfg.ChromePath)
+		if normalizedPath != cfg.ChromePath {
+			fmt.Printf("Chrome路径已转换: %s → %s\n", cfg.ChromePath, normalizedPath)
 		}
 		opts = append(opts, chromedp.ExecPath(normalizedPath))
 		fmt.Printf("使用指定的Chrome路径: %s\n", normalizedPath)
@@ -324,7 +251,7 @@ func startChrome(config *Config) error {
 	defer cancel()
 
 	// 使用配置文件中的超时时间
-	ctx, cancel = context.WithTimeout(ctx, time.Duration(config.ChromeTimeout)*time.Minute)
+	ctx, cancel = context.WithTimeout(ctx, time.Duration(cfg.ChromeTimeout)*time.Minute)
 	defer cancel()
 
 	// 访问钉钉登录页面
@@ -377,10 +304,10 @@ func startChrome(config *Config) error {
 	}
 
 	// 将获取到的 Cookies 保存到配置文件指定的文件中
-	// config.CookiesFile 存储了 Cookies 文件的完整路径
+	// cfg.CookiesFile 存储了 Cookies 文件的完整路径
 	// 文件权限设置为 0600，确保只有当前用户可读写
-	fmt.Printf("Cookies 保存到: %s\n", config.CookiesFile)
-	if err := os.WriteFile(config.CookiesFile, jsonCookies, 0600); err != nil {
+	fmt.Printf("Cookies 保存到: %s\n", cfg.CookiesFile)
+	if err := os.WriteFile(cfg.CookiesFile, jsonCookies, 0600); err != nil {
 		return fmt.Errorf("保存 Cookies 文件失败: %w", err)
 	}
 
@@ -392,10 +319,10 @@ func startChrome(config *Config) error {
 // name：保存用的文件名（标题 + 发布时间，不含扩展名）
 // playbackUrl：直播回放链接
 // saveDir: 保存目录
-// Thread：线程数
+// thread：线程数
 // tempDir: 临时目录（必须提供，不能为空）
 // 注意：临时目录的创建和清理由调用方负责
-func M3u8Down(name, playbackUrl, saveDir string, Thread int, tempDir string) error {
+func M3u8Down(name, playbackUrl, saveDir string, thread int, tempDir string) error {
 	// 临时目录必须由调用方提供
 	if tempDir == "" {
 		return fmt.Errorf("临时目录不能为空")
@@ -408,7 +335,7 @@ func M3u8Down(name, playbackUrl, saveDir string, Thread int, tempDir string) err
 	sanitizedVideoName := sanitizeFileName(name)
 	m3u8.SetMovieName(sanitizedVideoName)
 
-	m3u8.SetNumOfThread(Thread)
+	m3u8.SetNumOfThread(thread)
 	m3u8.SetIfShowTheBar(true)
 	m3u8.SetSaveDirectory(tempDir)
 
@@ -428,7 +355,7 @@ func M3u8Down(name, playbackUrl, saveDir string, Thread int, tempDir string) err
 // roomId：直播间ID
 // liveUuid：直播UUID
 // 返回值中的 publishedAt 为直播发布时间，接口未提供时为零值
-func getLiveRoomPublicInfo(roomId, liveUuid, saveDir string, Thread int, config *Config) (string, time.Time, error) {
+func getLiveRoomPublicInfo(roomId, liveUuid, saveDir string, thread int, cfg *config.Config) (string, time.Time, error) {
 	// 构造URL
 	urlStr := "https://lv.dingtalk.com/getOpenLiveInfo?roomId=" + roomId + "&liveUuid=" + liveUuid
 	urlObj, err := url.Parse(urlStr)
@@ -443,7 +370,7 @@ func getLiveRoomPublicInfo(roomId, liveUuid, saveDir string, Thread int, config 
 	}
 
 	// 读取Cookies文件
-	jsonCookies, err := os.ReadFile(config.CookiesFile)
+	jsonCookies, err := os.ReadFile(cfg.CookiesFile)
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("读取 Cookies 文件失败: %w", err)
 	}
@@ -536,7 +463,7 @@ func getLiveRoomPublicInfo(roomId, liveUuid, saveDir string, Thread int, config 
 	name := videoName(title, publishedAt)
 	fmt.Println("保存文件名:", name)
 
-	if err := M3u8Down(name, playbackUrl, saveDir, Thread, tempDir); err != nil {
+	if err := M3u8Down(name, playbackUrl, saveDir, thread, tempDir); err != nil {
 		return title, publishedAt, err
 	}
 
@@ -631,7 +558,7 @@ func extractParamsFromURL(urlStr string) (roomId, liveUuid string, err error) {
 // processURL 函数接收一个URL字符串作为参数，并解析出其中的roomId和liveUuid参数
 // 然后调用getLiveRoomPublicInfo函数进行处理
 // 如果URL解析出错或缺少roomId或liveUuid参数，则打印错误信息并返回
-func processURL(urlStr, saveDir string, Thread int, config *Config, videoListFile, fileExt string, processedCount int) (string, time.Time, error) {
+func processURL(urlStr, saveDir string, thread int, cfg *config.Config, videoListFile, fileExt string, processedCount int) (string, time.Time, error) {
 	roomId, liveUuid, err := extractParamsFromURL(urlStr)
 	if err != nil {
 		return "", time.Time{}, err
@@ -644,7 +571,7 @@ func processURL(urlStr, saveDir string, Thread int, config *Config, videoListFil
 			"3. 路径参数格式: /live-room/XXX/XXX")
 	}
 
-	title, publishedAt, err := getLiveRoomPublicInfo(roomId, liveUuid, saveDir, Thread, config)
+	title, publishedAt, err := getLiveRoomPublicInfo(roomId, liveUuid, saveDir, thread, cfg)
 
 	// 下载完成后立即追加标题到视频列表文件
 	if err == nil && videoListFile != "" && title != "" {
@@ -660,7 +587,7 @@ func processURL(urlStr, saveDir string, Thread int, config *Config, videoListFil
 }
 
 // processURLFromFile 从文件中读取URL进行处理
-func processURLFromFile(filePath, saveDir string, Thread int, config *Config, videoListFile, fileExt string) ([]string, error) {
+func processURLFromFile(filePath, saveDir string, thread int, cfg *config.Config, videoListFile, fileExt string) ([]string, error) {
 	file, err := os.Open(filePath)
 	if err != nil {
 		return nil, fmt.Errorf("打开文件时出错: %w", err)
@@ -682,7 +609,7 @@ func processURLFromFile(filePath, saveDir string, Thread int, config *Config, vi
 
 		processedCount++ // 只有实际处理的URL才递增
 		fmt.Printf("\n[%d] 处理 URL: %s\n", processedCount, urlStr)
-		title, _, err := processURL(urlStr, saveDir, Thread, config, videoListFile, fileExt, processedCount)
+		title, _, err := processURL(urlStr, saveDir, thread, cfg, videoListFile, fileExt, processedCount)
 		if err != nil {
 			errMsg := fmt.Errorf("第 %d 行处理失败: %w", lineNum, err)
 			fmt.Println(errMsg)
@@ -702,187 +629,6 @@ func processURLFromFile(filePath, saveDir string, Thread int, config *Config, vi
 	}
 
 	return titles, nil
-}
-
-// checkCookiesValid 检查cookies文件是否存在且有效
-func checkCookiesValid(cookiesFile string) bool {
-	// 检查文件是否存在
-	if _, err := os.Stat(cookiesFile); os.IsNotExist(err) {
-		return false
-	}
-
-	// 尝试读取和解析
-	jsonCookies, err := os.ReadFile(cookiesFile)
-	if err != nil {
-		return false
-	}
-
-	var cookies map[string]string
-	if err := json.Unmarshal(jsonCookies, &cookies); err != nil {
-		return false
-	}
-
-	// 检查关键cookie是否存在
-	if _, ok := cookies["LV_PC_SESSION"]; !ok {
-		return false
-	}
-
-	return true
-}
-
-// main 函数是程序的入口点
-func main() {
-	fmt.Println("  _______   _______   _______   _______   _______   _______ ")
-	fmt.Println(" |       | |       | |   _   | |   _   | |   _   | |   _   |")
-	fmt.Println(" |   Go  | |  Ding | |  | |  | |  | |  | |  | |  | |  | |  |")
-	fmt.Println(" |       | |  talk | |  |_|  | |  |_|  | |  |_|  | |  |_|  |")
-	fmt.Println(" |_______| |_______| |_______| |_______| |_______| |_______|")
-
-	// 判断系统类型
-	fmt.Printf("当前系统:")
-	switch runtime.GOOS {
-	case "windows":
-		fmt.Println("Windows")
-	case "linux":
-		fmt.Println("Linux")
-	case "darwin":
-		fmt.Println("macOS")
-	default:
-		fmt.Println("Others")
-	}
-
-	// 命令行参数
-	versionFlag := flag.Bool("version", false, "显示版本号")
-	configFile := flag.String("config", "", "配置文件路径")
-	loginFlag := flag.Bool("login", false, "强制重新登录获取Cookies")
-	urlFlag := flag.String("url", "", "需要下载的回放URL，格式为 -url \"https://n.dingtalk.com/dingding/live-room/index.html?roomId=XXXX&liveUuid=XXXX\"")
-	urlFile := flag.String("urlFile", "", "包含需要下载的回放URL的文件路径，格式为 -urlFile \"/path/to/file\"")
-	Thread := flag.Int("thread", 0, "下载线程数 (默认: 10)")
-	saveDir := flag.String("saveDir", "", "视频保存目录 (默认: video/)")
-	videoListFile := flag.String("videoList", "", "视频列表文件路径，格式为 -videoList \"/path/to/video_list.txt\"")
-	httpTimeout := flag.Int("httpTimeout", 0, "HTTP超时时间，单位秒 (默认: 30)")
-	chromeTimeout := flag.Int("chromeTimeout", 0, "Chrome登录超时时间，单位分钟 (默认: 20)")
-	chromePath := flag.String("chromePath", "", "Chrome可执行文件路径，用于指定特定的Chrome/Chromium位置")
-	cookiesFile := flag.String("cookies", "", "Cookies文件路径")
-
-	flag.Parse()
-
-	// 显示版本号
-	if *versionFlag {
-		fmt.Printf("GoDingtalk %s\n", Version)
-		os.Exit(0)
-	}
-
-	// 加载配置文件
-	config, err := LoadConfig(*configFile)
-	if err != nil {
-		fmt.Printf("警告: 加载配置文件失败: %v，使用默认配置\n", err)
-		config = DefaultConfig()
-	}
-
-	// 命令行参数覆盖配置文件
-	if *Thread <= 0 {
-		*Thread = config.ThreadCount
-	}
-	if *saveDir == "" {
-		*saveDir = config.SaveDirectory
-	}
-	if *httpTimeout > 0 {
-		config.HTTPTimeout = *httpTimeout
-	}
-	if *chromeTimeout > 0 {
-		config.ChromeTimeout = *chromeTimeout
-	}
-	if *chromePath != "" {
-		config.ChromePath = *chromePath
-	}
-	if *cookiesFile != "" {
-		config.CookiesFile = *cookiesFile
-	}
-
-	normalizedCookies := normalizePathForRuntime(config.CookiesFile)
-	if normalizedCookies != config.CookiesFile {
-		fmt.Printf("Cookies文件路径已转换: %s → %s\n", config.CookiesFile, normalizedCookies)
-		config.CookiesFile = normalizedCookies
-	}
-
-	normalizedSaveDir := normalizePathForRuntime(*saveDir)
-	if normalizedSaveDir != *saveDir {
-		fmt.Printf("保存目录路径已转换: %s → %s\n", *saveDir, normalizedSaveDir)
-		*saveDir = normalizedSaveDir
-	}
-
-	// 初始化全局 HTTP 客户端，并注入到下载器子包，
-	// 使 -httpTimeout 配置对实际的 ts 分片下载同样生效
-	initHTTPClient(config.HTTPTimeout)
-	M3u8Downloader.SetHTTPClient(httpClient)
-
-	// 参数验证
-	if *urlFlag == "" && *urlFile == "" && !*loginFlag {
-		fmt.Println("错误: 未提供 URL 或 URL 文件路径")
-		flag.Usage()
-		os.Exit(1)
-	}
-
-	if *Thread <= 0 || *Thread > 100 {
-		fmt.Println("错误: 线程数必须在 1-100 之间")
-		os.Exit(1)
-	}
-
-	// 规范化保存目录路径
-	*saveDir = filepath.Clean(*saveDir) + string(filepath.Separator)
-
-	// 检查cookies是否有效，无效则重新登录
-	if *loginFlag || !checkCookiesValid(config.CookiesFile) {
-		if *loginFlag {
-			fmt.Println("强制重新登录...")
-		} else {
-			fmt.Println("Cookies无效或不存在，需要重新登录...")
-		}
-		if err := startChrome(config); err != nil {
-			fmt.Printf("错误: 获取Cookies失败: %v\n", err)
-			os.Exit(1)
-		}
-	} else {
-		fmt.Println("使用现有Cookies...")
-	}
-
-	// 仅登录模式：只登录不下载
-	if *urlFlag == "" && *urlFile == "" {
-		fmt.Println("\n登录完成！")
-		os.Exit(0)
-	}
-
-	// 下载流程依赖 ffmpeg 做格式转换，提前检查是否可用
-	if err := checkFFmpegAvailable(); err != nil {
-		fmt.Printf("错误: %v\n", err)
-		os.Exit(1)
-	}
-
-	// 创建视频列表文件（在下载前创建）
-	var fileExt string
-	if *videoListFile != "" {
-		fileExt = strings.ToLower(filepath.Ext(*videoListFile))
-		if err := createVideoListFile(*videoListFile, fileExt); err != nil {
-			fmt.Printf("\n警告: 创建视频列表文件失败: %v\n", err)
-		} else {
-			fmt.Printf("视频列表文件已创建: %s (格式: %s)\n", *videoListFile, fileExt)
-		}
-	}
-
-	// 处理URL
-	if *urlFlag != "" {
-		_, _, err = processURL(*urlFlag, *saveDir, *Thread, config, *videoListFile, fileExt, 1)
-	} else if *urlFile != "" {
-		_, err = processURLFromFile(*urlFile, *saveDir, *Thread, config, *videoListFile, fileExt)
-	}
-
-	if err != nil {
-		fmt.Printf("\n错误: %v\n", err)
-		os.Exit(1)
-	}
-
-	fmt.Println("\n所有任务完成！")
 }
 
 // createVideoListFile 创建视频列表文件（在下载前创建文件）

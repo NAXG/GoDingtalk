@@ -1,4 +1,4 @@
-package M3u8Downloader
+package downloader
 
 import (
 	"os"
@@ -46,14 +46,15 @@ func TestSetNumOfThread(t *testing.T) {
 func TestSetSaveDirectory(t *testing.T) {
 	downloader := NewDownloader().(*m3u8downloader)
 
+	sep := string(filepath.Separator)
 	tests := []struct {
 		input    string
 		expected string
 	}{
-		{"video", "video/"},
-		{"video/", "video/"},
-		{"/tmp/downloads", "/tmp/downloads/"},
-		{"/tmp/downloads/", "/tmp/downloads/"},
+		{"video", "video" + sep},
+		{"video" + sep, "video" + sep},
+		{"tmp" + sep + "downloads", "tmp" + sep + "downloads" + sep},
+		{"tmp" + sep + "downloads" + sep, "tmp" + sep + "downloads" + sep},
 	}
 
 	for _, tt := range tests {
